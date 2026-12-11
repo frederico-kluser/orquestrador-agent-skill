@@ -1,0 +1,10 @@
+# CODEOWNERS — orquestrador-agent-skill
+#
+# Mantenedor único por agora: o revisor é @frederico-kluser.
+# Quando houver equipas, substitua por @org/equipa nos prefixos que fizerem sentido.
+*       @frederico-kluser
+
+/SKILL.md          @frederico-kluser
+/scripts/          @frederico-kluser
+/tests/            @frederico-kluser
+/.github/          @frederico-kluser
