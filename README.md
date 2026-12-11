@@ -1,45 +1,199 @@
-# Orquestrador de tarefas para DeepSeek Harness
+# orquestrador-agent-skill
 
-Entregue uma lista de tarefas; o DSH dá uma worktree e um subagente a cada tarefa independente. O primeiro a terminar dispara a validação. Se uma mudança só falhar quando combinada com outra, o lead devolve a reprodução **ao autor original** sem rebobinar a branch de destino. Ao final, cada tarefa aparece como feita ou cancelada, com os testes e o que foi preservado.
+[![CI](https://github.com/frederico-kluser/orquestrador-agent-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/frederico-kluser/orquestrador-agent-skill/actions/workflows/ci.yml)
+[![tests](https://github.com/frederico-kluser/orquestrador-agent-skill/actions/workflows/tests.yml/badge.svg)](https://github.com/frederico-kluser/orquestrador-agent-skill/actions/workflows/tests.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/frederico-kluser/orquestrador-agent-skill/badge)](https://scorecard.dev/viewer/?uri=github.com/frederico-kluser/orquestrador-agent-skill)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
+[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-skill-5b4bff.svg)](https://github.com/deepseek-ai/deepseek-harness)
+[![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fa6673.svg)](https://www.conventionalcommits.org/)
 
-**A lista não é imutável:** durante a execução, envie mais tarefas. O lead normaliza os IDs novos, recalcula dependências, **cria na hora as worktrees e dispara novos subagentes** para o que é elegível, e põe o resto na fila — tudo na mesma pool e no mesmo diário. O relatório final separa as entradas dinâmicas.
+Uma **skill para o DeepSeek Harness (DSH)** que recebe uma lista de tarefas e executa cada uma
+numa *worktree* Git própria, com um subagente próprio, commit e push dentro dessa worktree.
+O agente principal (*lead*) valida a integração antes de tocar no destino, devolve falhas
+**ao mesmo autor** e no fim entrega um relatório com o que foi feito e o que foi cancelado.
 
-### Usar
+A lista **não é congelada**: pode acrescentar tarefas a meio da execução. O lead cria na hora
+mais *worktrees* e subagentes e acrescenta-os à mesma *pool*.
 
-Nesta pasta há uma [entrada de catálogo local](.dsh/skills/orquestrador-agent-skill.md) que carrega a [skill canônica](SKILL.md). **Não é instalação global.** Para usar em outro repositório com o provedor padrão do DSH, copie o bundle (`SKILL.md`, `scripts/`, `references/` e `assets/`) para `.dsh/skills/orquestrador-agent-skill/` **daquele projeto**, ou registre a pasta deste bundle em uma raiz de skills já adotada por você. O arquivo de entrada local `.dsh/skills/orquestrador-agent-skill.md` deste repositório é só um atalho para a cópia de desenvolvimento; não o instale sozinho. Se o nome não aparecer, confirme que a sessão está no projeto e que o provedor de skills de filesystem está ativo.
+> Estado: alpha. O protocolo é testado com Git 2.53, Python 3.12 e DSH `0.2.3-alpha.3`.
+> É uma skill, não um serviço: não instala daemons, não abre portas e não fala com a rede
+> para coordenar agentes.
 
-Se recebeu o **ZIP**, extraia sua pasta `orquestrador-agent-skill/` diretamente dentro de `.dsh/skills/` do projeto que receberá as tarefas. Não crie uma segunda pasta intermediária. No DSH, procure `/orquestrador-agent-skill` e envie a lista.
+## Porquê
+
+Agentes de código a mexerem todos no mesmo checkout produzem três falhas previsíveis:
+
+1. **Índice e *stash* partilhados** — um `git add` de um agente apanha alterações de outro.
+2. **“Passa na minha branch”** — cada tarefa passa sozinha e falha quando combinada com a anterior.
+3. **Retrabalho cego** — a falha da integração volta como “tenta outra vez”, sem o contexto nem o
+   histórico de quem escreveu o código.
+
+O orquestrador resolve isso com isolamento por *worktree*, **merge real testado em área privada**
+antes de promover, e **correção no mesmo subagente continuável**, com o diagnóstico da integração.
+
+## Como funciona
+
+```
+ lista inicial ─┐
+                ├─▶ pool do lead ──▶ subagente + worktree por tarefa
+ tarefa nova ───┘                     │  desenvolve · testa · commit · push
+                                      ▼
+                               READY (SHA publicado)
+                                      │
+                       lead: valida autor/ref/SHA/fronteira
+                                      │
+                   gate privado: merge BASE×TIP → CAND → testes
+                        │ verde                          │ vermelho/conflito
+                        ▼                                ▼
+             promove exatamente CAND              descarta o candidato
+             limpa branch/worktree                FIX ao MESMO autor
+                        │                          (mesma WT, novo commit)
+                        ▼                                │
+                     FEITA ◀── novo READY ───────────────┘
+```
+
+- **Um ID, um subagente, uma *branch*, uma *worktree*.** Desenvolvimento, correções, testes do
+  trabalhador, commit e push acontecem **dentro** dela.
+- **Prontidão, não ordem da lista.** O primeiro `READY` válido é o primeiro a ser testado; os
+  outros trabalhadores continuam.
+- **Promoção condicional.** O candidato testado é promovido por *fast-forward* conferido; um
+  destino que avançou ou um arquivo ignorado em colisão bloqueiam — nada é apagado para “passar”.
+- **Falha volta ao autor.** O lead envia `FIX` com `BASE`, `TIP`, comando, esperado/obtido.
+  O subagente corrige na mesma *worktree*, faz novo commit e novo push; o lead retesta.
+- **Cancelamento honesto.** Bloqueio sem saída autorizada → `CANCELADA` com motivo, condição
+  de desbloqueio e material preservado. Dependentes obrigatórios caem com o mesmo registo.
+- **Relatório final.** `total = feitas + canceladas`, separando entradas dinâmicas, correções,
+  testes executados, limpeza e o que ficou por publicar.
+
+## Adicionar tarefas durante a execução
+
+Mande uma mensagem normal com os itens novos (texto, checklist ou ficheiro):
+
+```text
+Adicione ao lote:
+4. Criar --strict com teste de regressão.
+5. Atualizar o guia (depende de 4).
+```
+
+O lead, na mesma passada:
+
+1. normaliza `ID | resultado | aceite | depende de | área` e resolve colisões de ID;
+2. recalcula dependências **contra o estado atual** (feita, em execução, cancelada);
+3. reserva e cria já *branch*/*worktree* do que é elegível e **dispara os novos subagentes**;
+4. acrescenta tudo à *pool* e ao diário (`tipo=adicao`, ordem `rN`);
+5. põe na fila o que excede a concorrência ou conflita com escrita em curso — e diz a posição.
+
+Trabalho em curso não reinicia; `FEITA` não reabre; um pedido para refazer é tarefa nova.
+
+## Instalação
+
+O projeto é uma pasta de skill. Escolha **uma** forma:
+
+**A. Pelo Git (recomendado para acompanhar versões)**
+
+```bash
+git clone https://github.com/frederico-kluser/orquestrador-agent-skill.git \
+  ~/.dsh/skills/orquestrador-agent-skill
+```
+
+**B. Para um projeto específico** — copie a pasta para `.dsh/skills/orquestrador-agent-skill/`
+do repositório que vai receber as tarefas (ou extraia o `dist/orquestrador-agent-skill.zip`
+diretamente em `.dsh/skills/`). O DSH descobre a skill por `.dsh/skills`, `.agents/skills` ou
+pelo *root* de utilizador.
+
+Abra uma sessão do DSH no repositório e confirme que `/orquestrador-agent-skill` aparece.
+O ficheiro de entrada desta pasta (`.dsh/skills/orquestrador-agent-skill.md`) é um atalho local
+de desenvolvimento — não o copie sozinho.
+
+### Requisitos
+
+| Requisito | Detalhe |
+|---|---|
+| DeepSeek Harness | com `subagent` local continuável, `send_message`, `list_agents` e shell com `workdir` |
+| Git | com *worktrees*; o guardião usa `--force-with-lease`, `--no-overwrite-ignore`, `worktree list --porcelain -z` |
+| Python | 3.10+ (só biblioteca padrão) para o [guardião](scripts/wt.py) |
+| Remoto | um remoto já configurado e autorizado para as *branches* das tarefas |
+
+O orquestrador **não precisa** de Tavily, de *plugins* novos, de base de dados ou de daemon.
+
+## Uso
 
 ```text
 /orquestrador-agent-skill
-Destino: branch local integracao. Remoto das tarefas: origin. Paralelismo: 2.
-Autorizo criar, publicar e apagar só as branches temporárias deste lote depois do aceite.
-Não publique o destino. Rode os testes de integração previstos no projeto.
+Destino: branch local integracao. Remoto das tarefas: origin. Paralelismo: 3.
+Autorizo criar, publicar e apagar as branches temporárias deste lote após o aceite.
+Não publique o destino. Teste de integração: python -m unittest discover -s tests
 1. Corrigir a leitura de CSV com vírgula dentro de aspas; cobrir a regressão.
-2. Adicionar a opção --version sem alterar os demais argumentos da CLI.
-3. Documentar o comportamento do CSV (depende de 1).
+2. Adicionar a opção --version sem alterar os outros argumentos.
+3. Documentar o CSV (depende de 1).
 ```
 
-O exemplo é um **pedido**, não uma lista que será executada ao instalar. Substitua os itens, o remoto, a branch, o modo de integração e os aceites pelos do seu projeto. O orquestrador não precisa de Tavily para executar lotes. Precisa de Git com suporte a worktrees e às opções do guardião, Python 3.10+ sem pacotes externos, um remoto autorizado e um preset do DSH que ofereça filhos locais continuáveis, mensagens e shell. Não requer plugin novo nem daemon.
+- **Push da tarefa** publica a *branch* temporária no remoto acordado.
+- **Publicar o destino** é outro modo: local *fast-forward* num checkout exclusivo **ou**
+  PR/MR/fila com checks sobre a combinação vigente. Sem autorização, o destino fica local e o
+  relatório diz isso.
+- A memória **CoALA local do projeto** é consultada quando existe; sem ela, o prompt leva um
+  pacote de contexto explícito (decisões, ficheiros, comandos, limites).
 
-Depois de o lote começar, basta mandar outra mensagem com os itens novos — por exemplo «Adicione: 4. criar `--strict` com teste de regressão». O lead cria worktree/branch, dispara um subagente novo e registra a entrada na pool, sem parar os autores que já estão trabalhando.
+## O que é verificado (e o que não é)
 
-| Para… | Abra |
-|---|---|
-| Ver o procedimento que o agente segue | [Instruções principais](SKILL.md) |
-| Entender como uma falha volta ao mesmo subagente e como entra a CoALA | [Prompts de despacho e correção](references/prompts.md) |
-| Operar o Git e entender quando parar sem apagar | [Runbook e guardas](references/git.md) |
-| Retomar ou fechar um lote interrompido | [Diário e estados](references/estado.md) · [Modelo de relatório](assets/relatorio.md) |
-| Auditar as decisões e seus limites | [Dossiê de pesquisa](references/pesquisa.md) |
-| Conferir o que realmente foi testado | [Resultados de validação](references/validacao.md) |
+- **Testes offline**: `python -B tests/test_fluxo.py -v` cria repositórios e um remoto *bare* local
+  em diretório temporário e exercita o guardião real: ordem de prontidão, falha de integração,
+  `FIX` no mesmo autor, conflito abortado só no *gate*, ficheiro ignorado em colisão, *lease*
+  desatualizada, `pushurl` divergente, limpeza condicionada.
+- **Ensaio com DSH real**: subagentes reais, mensagens reais, *pool* dinâmica e promoção local
+  documentadas em [references/validacao.md](references/validacao.md).
+- **Não** é *sandbox*: *worktree* separa arquivos, não permissões, segredos, portas ou bases.
+  Desfazer um candidato não desfaz efeitos externos de um teste. PR hospedado, CI de terceiros e
+  recuperação após queda do *host* são caminhos do protocolo, não promessas testadas.
 
-### Verificar sem tocar num projeto real
+## Estrutura
 
-```console
-python -B tests/test_fluxo.py -v
-python scripts/wt.py --help
+```text
+SKILL.md                     procedimento do lead (fonte única)
+.dsh/skills/…                entrada local do catálogo deste repositório
+references/prompts.md        briefing do trabalhador, evento READY/BLOCKED, prompt de FIX, CoALA
+references/git.md            runbook de worktrees, candidate, promoção e limpeza
+references/estado.md         diário, pool, admissão dinâmica e retomada
+references/pesquisa.md       dossiê Tavily (decisões e fontes)
+references/validacao.md      evidência do que foi testado
+assets/relatorio.md          modelo do relatório final
+scripts/wt.py                guardião Git (check · candidate · promote)
+tests/test_fluxo.py          suíte offline de integração
 ```
 
-A suíte completa cria muitos processos Git. Para uma checagem curta de identidade (sem substituir a suíte), rode `python -B tests/test_fluxo.py FluxoGit.test_check_exige_raiz_exata_mesmo_repo_branch_e_sha -v`.
+## Desenvolvimento
 
-A [suíte offline](tests/test_fluxo.py) cria repositórios e um remoto **bare local** num diretório temporário. Exercita Git e o [guardião](scripts/wt.py), não um provedor de CI hospedado. A coordenação dos agentes é feita pelas ferramentas nativas do DSH; o guardião verifica identidade/estado, cria o commit candidato e faz promoção *fast-forward* local **somente quando chamado pelo lead**. Ele não executa testes do projeto nem apaga branches por conta própria.
+```bash
+git clone https://github.com/frederico-kluser/orquestrador-agent-skill.git
+cd orquestrador-agent-skill
+python -B tests/test_fluxo.py -v          # suíte completa (alguns minutos)
+python -B scripts/wt.py --help
+```
+
+A suíte não precisa de rede nem de GitHub. Antes de abrir PR: `bash scripts/oss-doctor.sh`
+(instalação da skill **opensource-project**) e as regras de [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Segurança
+
+Encontrou um problema? Siga [SECURITY.md](SECURITY.md) — não abra *issue* pública. O guardião
+nunca imprime URLs de remoto nem mensagens de Git cruas, e a skill proíbe segredos em prompts,
+diário ou commits.
+
+## Contribuir
+
+PRs são bem-vindos: commits Convencionais, *branch* `<tipo>/<slug>`, PR com checks verdes e
+*squash merge*. Veja [CONTRIBUTING.md](CONTRIBUTING.md) e o
+[Código de Conduta](CODE_OF_CONDUCT.md).
+
+## Licença
+
+[MIT](LICENSE) © 2026 Frederico Kluser.
+
+## Fontes e créditos
+
+O desenho foi informado por documentação primária do Git (`git-worktree`, `git-merge`,
+`git-push`, `git-update-ref`, `git-ls-remote`), pelo contrato do `dsh-tool-subagent-control` e
+pela engenharia pública da Anthropic sobre sistemas multiagente. O dossiê com todas as fontes,
+limites e verificação adversarial está em [references/pesquisa.md](references/pesquisa.md).
