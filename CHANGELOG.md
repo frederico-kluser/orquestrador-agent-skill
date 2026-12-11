@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at release time (see `cliff.toml` and the release automation in `.github/workflows/`).
 - Compare views: <https://github.com/frederico-kluser/orquestrador-agent-skill/compare/>
 
+## 0.1.0 (2026-12-11)
+
+
+### Documentation
+
+* registra o ensaio de admissão dinâmica ([#2](https://github.com/frederico-kluser/orquestrador-agent-skill/issues/2)) ([f3a057a](https://github.com/frederico-kluser/orquestrador-agent-skill/commit/f3a057a9df36bbef64e05cdfefd721b3b65b2282))
+
 ## [Unreleased]
 
 ### Added
