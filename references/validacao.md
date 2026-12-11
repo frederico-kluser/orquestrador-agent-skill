@@ -30,6 +30,22 @@ Na raiz do pacote, execute `python -B tests/test_fluxo.py -v`. A [suíte](../tes
 
 Uma segunda fixture temporária recebeu uma instalação CoALA de teste com `--no-register`; não se registrou memória no perfil DSH nem no projeto do usuário. O lead leu a **skill local real**, executou `map` e `recall` e recuperou a nota de decisão `decisao-calibracao` com o ponteiro para o arquivo do limite. A nova worktree continha as instruções versionadas, mas não o SQLite ignorado. O caso demonstra por que o prompt precisa levar tanto o nome da skill quanto um pacote já recuperado pelo lead; não é necessário compartilhar/copiar bancos. Esta prova exercita a recuperação local em disco, não simula uma chamada de catálogo inexistente.
 
+## Ensaio de admissão dinâmica
+
+Lote `orq-dyn-8gdnstfl`, remoto *bare* local e nenhuma CoALA na fixture: T1 (`valor.txt` = 4) e T2
+(`relatorio.txt`) já estavam em execução quando chegou uma mensagem de usuário com **T3**
+(`extra.txt`). O lead normalizou o item, registrou `tipo=adicao, ordem=r1` como **primeira linha**
+do diário, criou a branch e a worktree de T3 às 16:15:51 e disparou um **terceiro subagente** — tudo
+antes de qualquer `READY`. A fila de integração seguiu a ordem de chegada (T3, T2, T1): cada TIP foi
+conferido contra o remoto, passou por um *gate* privado com `python -B check.py` e foi promovido por
+*fast-forward* condicionado. O destino terminou em `5be83a8e` com `valor=4; teto=10`, e as três
+worktrees, *branches* e o remoto de T1/T2/T3 ficaram limpos. O ensaio prova a mecânica de admissão,
+não uma corrida de escrita sobreposta: os três itens tocaram arquivos distintos.
+
 ## Limites
 
-O catálogo do DSH deste projeto descobriu e carregou `/orquestrador-agent-skill`. PR/MR hospedado, CI real de terceiros, backend externo e retomada após queda do host **não** fizeram parte dos testes. O protocolo não promete sandbox de processos nem rollback de efeitos externos.
+O catálogo do DSH deste projeto descobriu e carregou `/orquestrador-agent-skill`. PR/MR hospedado, CI real de terceiros, backend externo e retomada após queda do host **não** fizeram parte dos testes do *protocolo de destinos* (o que se segue é a publicação deste repositório, não uma prova de fila de merge). O protocolo não promete sandbox de processos nem rollback de efeitos externos.
+
+O próprio repositório público foi publicado por este fluxo de governança: `chore: prepara o
+projeto para open-source` entrou por PR #1 com *squash merge*, depois dos checks `build` e
+`tests-ok`; a matriz de CI (3.10/3.12/3.13 em Ubuntu e 3.12 em Windows) passou.
