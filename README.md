@@ -3,6 +3,7 @@
 [![CI](https://github.com/frederico-kluser/orquestrador-agent-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/frederico-kluser/orquestrador-agent-skill/actions/workflows/ci.yml)
 [![tests](https://github.com/frederico-kluser/orquestrador-agent-skill/actions/workflows/tests.yml/badge.svg)](https://github.com/frederico-kluser/orquestrador-agent-skill/actions/workflows/tests.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/frederico-kluser/orquestrador-agent-skill/badge)](https://scorecard.dev/viewer/?uri=github.com/frederico-kluser/orquestrador-agent-skill)
+[![Release](https://img.shields.io/github/v/release/frederico-kluser/orquestrador-agent-skill?sort=semver)](https://github.com/frederico-kluser/orquestrador-agent-skill/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-skill-5b4bff.svg)](https://github.com/deepseek-ai/deepseek-harness)
